@@ -1,0 +1,257 @@
+﻿@model ClassroomManagementSystem.Models.ClassroomViewModel
+@{
+    ViewData["Title"] = "Classroom Manager";
+    var studentLabels = Model.StudentNames
+        .Select((name, index) => $"{index + 1} - {name}")
+        .ToList();
+}
+
+<div class="row justify-content-center">
+    <div class="col-12 col-lg-10 col-xl-9">
+        <div class="app-card shadow-sm">
+            <div class="text-center mb-4">
+                <h1 class="fw-bold mb-2">Classroom Management System</h1>
+                <p class="text-muted mb-0">Create seating plans, pick students, and shuffle questions quickly.</p>
+            </div>
+
+            @if (!ViewData.ModelState.IsValid)
+            {
+                <div asp-validation-summary="All" class="alert alert-danger"></div>
+            }
+
+            <form asp-action="GenerateArrangement" method="post" class="mb-4">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label asp-for="SessionName" class="form-label"></label>
+                        <input asp-for="SessionName" class="form-control form-control-lg" placeholder="e.g., Grade 8 - Section B" />
+                        <span asp-validation-for="SessionName" class="text-danger"></span>
+                    </div>
+                    <div class="col-md-4">
+                        <label asp-for="TotalStudents" class="form-label"></label>
+                        <input asp-for="TotalStudents" class="form-control form-control-lg" min="1" />
+                        <span asp-validation-for="TotalStudents" class="text-danger"></span>
+                    </div>
+                    <div class="col-md-4">
+                        <label asp-for="Rows" class="form-label"></label>
+                        <input asp-for="Rows" class="form-control form-control-lg" min="1" />
+                        <span asp-validation-for="Rows" class="text-danger"></span>
+                    </div>
+                    <div class="col-md-4">
+                        <label asp-for="Columns" class="form-label"></label>
+                        <input asp-for="Columns" class="form-control form-control-lg" min="1" />
+                        <span asp-validation-for="Columns" class="text-danger"></span>
+                    </div>
+                    <div class="col-12">
+                        <label asp-for="StudentNamesInput" class="form-label"></label>
+                        <textarea asp-for="StudentNamesInput" class="form-control" rows="4" placeholder="Aman&#10;Riya&#10;Kabir"></textarea>
+                        <div class="form-text">Optional: add names in seat number order. Missing names are auto-filled.</div>
+                    </div>
+                    <div class="col-12">
+                        <label asp-for="AbsentStudentsInput" class="form-label"></label>
+                        <input asp-for="AbsentStudentsInput" class="form-control" placeholder="e.g. 3, 8, 21" />
+                        <div class="form-text">Absent students are excluded from random picks.</div>
+                    </div>
+                </div>
+                <input asp-for="SessionId" type="hidden" />
+                <div class="mt-3 d-flex flex-wrap gap-2">
+                    <button type="submit" class="btn btn-primary btn-lg">Save & Generate Seating</button>
+                </div>
+            </form>
+
+            <form asp-action="Reset" method="post" class="mb-4">
+                <input asp-for="SessionId" type="hidden" />
+                <button type="submit" class="btn btn-outline-secondary btn-lg">Reset Session</button>
+            </form>
+
+            @if (Model.RecentSessions.Count > 0)
+            {
+                <div class="feature-card mb-4">
+                    <h2 class="h5 mb-3">Recent Sessions</h2>
+                    @foreach (var session in Model.RecentSessions)
+                    {
+                        <div class="session-row">
+                            <div>
+                                <div class="fw-semibold">@session.Name</div>
+                                <small class="text-muted">Updated @session.UpdatedAt.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</small>
+                            </div>
+                            <div class="d-flex gap-2">
+                                <form asp-action="LoadSession" method="post">
+                                    <input type="hidden" name="sessionId" value="@session.Id" />
+                                    <button type="submit" class="btn btn-sm btn-outline-primary">Load</button>
+                                </form>
+                                <form asp-action="DeleteSession" method="post" onsubmit="return confirm('Delete this saved session?');">
+                                    <input type="hidden" name="sessionId" value="@session.Id" />
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                </form>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+
+            @if (Model.SeatGrid.Count > 0)
+            {
+                <div class="mb-4">
+                    <h2 class="h4 mb-3">Seating Arrangement</h2>
+                    <div class="seat-grid-wrapper">
+                        <div class="seat-grid">
+                            @foreach (var row in Model.SeatGrid)
+                            {
+                                foreach (var seat in row)
+                                {
+                                    if (seat.HasValue)
+                                    {
+                                        <div class="seat-tile active-seat">Student @seat</div>
+                                    }
+                                    else
+                                    {
+                                        <div class="seat-tile empty-seat">Empty</div>
+                                    }
+                                }
+                            }
+                        </div>
+                    </div>
+                    <p class="small text-muted mt-2 mb-0">
+                        Remaining present students to pick: <strong>@Model.RemainingStudents.Count</strong>
+                    </p>
+                    @if (Model.AbsentStudents.Count > 0)
+                    {
+                        <div class="mt-2 d-flex flex-wrap gap-2">
+                            <span class="small text-muted">Absent:</span>
+                            @foreach (var absent in Model.AbsentStudents)
+                            {
+                                <span class="badge text-bg-secondary">#@absent</span>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+
+            <div class="row g-4">
+                <div class="col-lg-6">
+                    <div class="feature-card h-100" id="random-student-card">
+                        <h2 class="h5">Pick Random Student</h2>
+                        <form asp-action="PickRandomStudent" method="post" class="mt-3" id="pickRandomStudentForm">
+                            <input asp-for="SessionId" type="hidden" />
+                            <input asp-for="SessionName" type="hidden" />
+                            <input asp-for="TotalStudents" type="hidden" />
+                            <input asp-for="Rows" type="hidden" />
+                            <input asp-for="Columns" type="hidden" />
+                            <input asp-for="QuestionsInput" type="hidden" />
+                            <input asp-for="StudentNamesInput" type="hidden" />
+                            <input asp-for="AbsentStudentsInput" type="hidden" />
+                            <input asp-for="RemainingStudentsSerialized" type="hidden" />
+                            <input asp-for="SelectedStudentsHistorySerialized" type="hidden" />
+                            <button type="submit" class="btn btn-success w-100">Pick Random Student</button>
+                        </form>
+                        <form asp-action="UndoLastPick" method="post" class="mt-2">
+                            <input asp-for="SessionId" type="hidden" />
+                            <input asp-for="SessionName" type="hidden" />
+                            <input asp-for="TotalStudents" type="hidden" />
+                            <input asp-for="Rows" type="hidden" />
+                            <input asp-for="Columns" type="hidden" />
+                            <input asp-for="QuestionsInput" type="hidden" />
+                            <input asp-for="StudentNamesInput" type="hidden" />
+                            <input asp-for="AbsentStudentsInput" type="hidden" />
+                            <input asp-for="RemainingStudentsSerialized" type="hidden" />
+                            <input asp-for="SelectedStudentsHistorySerialized" type="hidden" />
+                            <button type="submit" class="btn btn-outline-dark w-100">Undo Last Pick</button>
+                        </form>
+
+                        @if (Model.PickedStudent.HasValue)
+                        {
+                            <div class="picked-student mt-3">
+                                Selected Student: <span>@studentLabels[Model.PickedStudent.Value - 1]</span>
+                            </div>
+                        }
+
+                        @if (Model.SelectedStudentsHistory.Count > 0)
+                        {
+                            <div class="mt-3">
+                                <h3 class="h6">Selection History</h3>
+                                <div class="history-list">
+                                    @foreach (var student in Model.SelectedStudentsHistory)
+                                    {
+                                        <span class="badge text-bg-light border">@studentLabels[student - 1]</span>
+                                    }
+                                </div>
+                            </div>
+                        }
+                        @if (Model.PickStats.Count > 0)
+                        {
+                            <div class="mt-3">
+                                <h3 class="h6">Pick Analytics</h3>
+                                @foreach (var stat in Model.PickStats)
+                                {
+                                    <div class="analytics-row">
+                                        <span>@stat.StudentLabel</span>
+                                        <span class="badge text-bg-primary">@stat.PickCount pick(s)</span>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <div class="col-lg-6">
+                    <div class="feature-card h-100">
+                        <h2 class="h5">Shuffle Questions</h2>
+                        <form asp-action="ShuffleQuestions" method="post" class="mt-3">
+                            <input asp-for="SessionId" type="hidden" />
+                            <input asp-for="SessionName" type="hidden" />
+                            <input asp-for="TotalStudents" type="hidden" />
+                            <input asp-for="Rows" type="hidden" />
+                            <input asp-for="Columns" type="hidden" />
+                            <input asp-for="StudentNamesInput" type="hidden" />
+                            <input asp-for="AbsentStudentsInput" type="hidden" />
+                            <input asp-for="RemainingStudentsSerialized" type="hidden" />
+                            <input asp-for="SelectedStudentsHistorySerialized" type="hidden" />
+                            <div class="mb-3">
+                                <label asp-for="QuestionsInput" class="form-label"></label>
+                                <textarea asp-for="QuestionsInput" class="form-control" rows="6" placeholder="Enter one question per line"></textarea>
+                            </div>
+                            <button type="submit" class="btn btn-warning w-100">Shuffle Questions</button>
+                        </form>
+
+                        @if (Model.ShuffledQuestions.Count > 0)
+                        {
+                            <div class="mt-3">
+                                <h3 class="h6">Shuffled Order</h3>
+                                <ol class="mb-0">
+                                    @foreach (var question in Model.ShuffledQuestions)
+                                    {
+                                        <li>@question</li>
+                                    }
+                                </ol>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script>
+        (function () {
+            const pickForm = document.getElementById("pickRandomStudentForm");
+            const storageKey = "scrollToRandomStudentCard";
+
+            if (pickForm) {
+                pickForm.addEventListener("submit", function () {
+                    sessionStorage.setItem(storageKey, "1");
+                });
+            }
+
+            if (sessionStorage.getItem(storageKey) === "1") {
+                const card = document.getElementById("random-student-card");
+                if (card) {
+                    card.scrollIntoView({ behavior: "smooth", block: "center" });
+                }
+                sessionStorage.removeItem(storageKey);
+            }
+        })();
+    </script>
+}
